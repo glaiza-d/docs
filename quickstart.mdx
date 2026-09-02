@@ -1,47 +1,39 @@
 ---
 title: "Quickstart"
-description: "Begin with a guide on the fastest path to a successful outcome"
+description: ""
 ---
 
-Describe how someone begins using your product. What is the first thing they need to do? Are there any prerequisites?
-
-A quickstart should take someone from zero to using your product. They'll get a quick win and a sense of what they can accomplish.
-
-## Prerequisites
-
-Before you begin, you must have:
-
-- Requirement one (for example, Node.js 18+, a free account, an API key)
-- Requirement two (for example, a compatible device, a compatible browser, a compatible operating system)
+Take a photo of your product and generate your e-commerce listings in minutes. 
 
 ## Get started
 
 <Steps>
-  <Step title="Install">
-    Describe how to install your product or sign up.
+  <Step title="Get your API key">
+  1. Sign up for an account.
+  2. Request an API key.
+  3. Copy and save your API key.
+  </Step>
+  <Step title="Authenticate">
+    Include your API key in every request.
 
     ```bash
-    npm install your-package
+    curl -X POST https://{baseURL}/v1/admin/clients \
+      -H "x-admin-key: YOUR_API_KEY" \
+      -H "Content-Type: application/json" \
+      -d '{"name": "My Testing"}'
     ```
   </Step>
-  <Step title="Configure">
-    Describe any setup or configuration needed before first use.
+  <Step title="Make your first API call">
+    Generate listing content for your product photo.
 
     ```bash
-    your-cli init
-    ```
-  </Step>
-  <Step title="Run it">
-    Show the first thing a user does to see it working.
-
-    ```bash
-    your-cli start
+    curl -X POST https://{baseURL}/v1/listings/generate \
+    -H "x-api-key: sk_..." \
+    -F "images=@photo.jpg"
     ```
   </Step>
 </Steps>
 
 <Tip>
-  Give people a way to get help. This could be a link to a support page, a chat with a customer support agent, or a forum for your product.
-
-  Example: Need help? Reach out to us at [support@yourcompany.com](mailto:support@yourcompany.com).
+Need help? Reach out to us at [support@snaplist.com](mailto:support@snaplist.com).
 </Tip>

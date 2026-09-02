@@ -1,0 +1,656 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "SnapList API",
+    "description": "Photo-to-listing generator powered by the Gemini API. Upload product photos and get back a structured, ready-to-post marketplace listing.",
+    "version": "1.0.0"
+  },
+  "servers": [
+    { "url": "https://snaplist-gemini-api.onrender.com", "description": "Deployed instance" },
+    { "url": "http://localhost:3000", "description": "Local development" }
+  ],
+  "security": [{ "ApiKeyAuth": [] }],
+  "tags": [
+    { "name": "Listings", "description": "Generate, fetch, update, and delete listings" },
+    { "name": "Batch", "description": "Bulk listing generation" },
+    { "name": "Categories", "description": "Lightweight category suggestion" },
+    { "name": "Meta", "description": "Health and usage" }
+  ],
+  "paths": {
+    "/v1/health": {
+      "get": {
+        "tags": ["Meta"],
+        "summary": "Health check",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Service is up",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": { "type": "string", "example": "ok" },
+                    "gemini_reachable": { "type": "boolean" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/usage": {
+      "get": {
+        "tags": ["Meta"],
+        "summary": "Get usage for this billing period",
+        "responses": {
+          "200": {
+            "description": "Usage counters",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Usage" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/listings/generate": {
+      "post": {
+        "tags": ["Listings"],
+        "summary": "Generate a listing from one or more product photos",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "images": {
+                    "type": "array",
+                    "items": { "type": "string", "format": "binary" },
+                    "description": "1-5 image files (field name repeated per file)",
+                    "maxItems": 5
+                  },
+                  "tone": {
+                    "type": "string",
+                    "description": "Writing tone",
+                    "default": "neutral",
+                    "example": "casual"
+                  },
+                  "language": {
+                    "type": "string",
+                    "description": "BCP-47 language code",
+                    "default": "en"
+                  },
+                  "hints": {
+                    "type": "string",
+                    "description": "Optional free-text context from the seller"
+                  }
+                },
+                "required": ["images"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Listing generated",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Listing" }
+              }
+            }
+          },
+          "400": {
+            "description": "No images provided",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "422": {
+            "description": "Content blocked by safety filters",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "429": {
+            "description": "Quota or rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "502": {
+            "description": "Upstream model error",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/listings/batch": {
+      "post": {
+        "tags": ["Batch"],
+        "summary": "Submit multiple listings asynchronously",
+        "description": "Submit multiple listings in a single request. This endpoint returns a job ID that can be used to check the status and results of the batch job.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["items"],
+                "properties": {
+                  "items": {
+                    "type": "array",
+                    "items": { "$ref": "#/components/schemas/BatchItemInput" }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Batch job accepted and queued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "job_id": { "type": "string", "format": "uuid" },
+                    "status": { "type": "string", "example": "queued" },
+                    "item_count": { "type": "integer" }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing or empty `items` array",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/listings/batch/{job_id}": {
+      "get": {
+        "tags": ["Batch"],
+        "summary": "Get batch job status and results",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Batch job",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/BatchJob" }
+              }
+            }
+          },
+          "404": {
+            "description": "Job not found",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/listings/{id}": {
+      "get": {
+        "tags": ["Listings"],
+        "summary": "Get a listing by ID",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Listing found",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Listing" }
+              }
+            }
+          },
+          "404": {
+            "description": "Listing not found",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": ["Listings"],
+        "summary": "Delete a listing",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "204": { "description": "Listing deleted" },
+          "404": {
+            "description": "Listing not found",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/listings/{id}/regenerate": {
+      "post": {
+        "tags": ["Listings"],
+        "summary": "Re-generate an existing listing",
+        "description": "Use stored images to re-generate an existing listing. You can provide a new tone, language, or hints to influence the output.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "tone": { "type": "string", "example": "premium" },
+                  "language": { "type": "string", "example": "en" },
+                  "hints": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated listing",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Listing" }
+              }
+            }
+          },
+          "404": {
+            "description": "Listing not found",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "422": {
+            "description": "Content blocked by safety filters",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "429": {
+            "description": "Quota or rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "502": {
+            "description": "Upstream model error",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/listings/{id}/translate": {
+      "post": {
+        "tags": ["Listings"],
+        "summary": "Translate your listing's content",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["target_language"],
+                "properties": {
+                  "target_language": {
+                    "type": "string",
+                    "description": "BCP-47 language code to translate into",
+                    "example": "fr"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Translated listing",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Listing" }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing target_language",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "404": {
+            "description": "Listing not found",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "422": {
+            "description": "Content blocked by safety filters",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "429": {
+            "description": "Quota or rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "502": {
+            "description": "Upstream model error",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/categories/suggest": {
+      "post": {
+        "tags": ["Categories"],
+        "summary": "Suggest categories for your product photo(s)",
+        "description": "Categorize products quickly without generating a full listing. This endpoint returns a list of suggested categories with confidence scores.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": ["images"],
+                "properties": {
+                  "images": {
+                    "type": "array",
+                    "items": { "type": "string", "format": "binary" },
+                    "description": "1-5 image files",
+                    "maxItems": 5
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Category suggestions",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/CategorySuggestions" }
+              }
+            }
+          },
+          "400": {
+            "description": "No images provided",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "422": {
+            "description": "Content blocked by safety filters",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "429": {
+            "description": "Quota or rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          },
+          "502": {
+            "description": "Upstream model error",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "ApiKeyAuth": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "x-api-key",
+        "description": "Only enforced if the server has APP_API_KEY set."
+      }
+    },
+    "schemas": {
+      "PriceRange": {
+        "type": "object",
+        "properties": {
+          "low": { "type": "number" },
+          "high": { "type": "number" },
+          "currency": { "type": "string", "example": "USD" }
+        },
+        "required": ["low", "high", "currency"]
+      },
+      "Attributes": {
+        "type": "object",
+        "properties": {
+          "color": { "type": "string" },
+          "brand": { "type": "string" },
+          "material": { "type": "string" }
+        }
+      },
+      "ListingResult": {
+        "type": "object",
+        "properties": {
+          "title": { "type": "string" },
+          "description": { "type": "string" },
+          "tags": { "type": "array", "items": { "type": "string" } },
+          "category": { "type": "string" },
+          "condition": {
+            "type": "string",
+            "enum": ["new", "like_new", "good", "fair", "poor"]
+          },
+          "suggested_price_range": { "$ref": "#/components/schemas/PriceRange" },
+          "attributes": { "$ref": "#/components/schemas/Attributes" }
+        },
+        "required": ["title", "description", "tags", "category", "condition", "suggested_price_range"]
+      },
+      "Listing": {
+        "type": "object",
+        "description": "Image bytes are never echoed back; image_count reflects how many were submitted.",
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "status": {
+            "type": "string",
+            "enum": ["pending", "processing", "complete", "failed"]
+          },
+          "created_at": { "type": "string", "format": "date-time" },
+          "result": { "$ref": "#/components/schemas/ListingResult" },
+          "language": { "type": "string", "example": "en" },
+          "tone": { "type": "string", "example": "neutral" },
+          "error": { "type": "string", "nullable": true },
+          "image_count": { "type": "integer" }
+        }
+      },
+      "BatchItemInput": {
+        "type": "object",
+        "required": ["images"],
+        "properties": {
+          "images": {
+            "type": "array",
+            "items": { "type": "string", "format": "byte" },
+            "description": "Base64-encoded image bytes"
+          },
+          "mimeTypes": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "MIME type per image, positionally matched to `images`. Defaults to image/jpeg if omitted."
+          },
+          "tone": { "type": "string" },
+          "language": { "type": "string" },
+          "hints": { "type": "string" }
+        }
+      },
+      "BatchJob": {
+        "type": "object",
+        "properties": {
+          "job_id": { "type": "string", "format": "uuid" },
+          "status": {
+            "type": "string",
+            "enum": ["queued", "running", "complete", "partial_failure"]
+          },
+          "item_count": { "type": "integer" },
+          "results": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                { "$ref": "#/components/schemas/Listing" },
+                {
+                  "type": "object",
+                  "properties": {
+                    "status": { "type": "string", "example": "failed" },
+                    "error": { "type": "string" }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "CategorySuggestions": {
+        "type": "object",
+        "properties": {
+          "suggestions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "category": { "type": "string" },
+                "confidence": { "type": "number", "minimum": 0, "maximum": 1 }
+              },
+              "required": ["category", "confidence"]
+            }
+          }
+        }
+      },
+      "Usage": {
+        "type": "object",
+        "properties": {
+          "period": { "type": "string", "example": "2026-09" },
+          "calls_used": { "type": "integer" },
+          "batch_jobs_used": { "type": "integer" }
+        }
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "INVALID_IMAGE",
+                  "INVALID_REQUEST",
+                  "NOT_FOUND",
+                  "UNAUTHORIZED",
+                  "QUOTA_EXCEEDED",
+                  "CONTENT_BLOCKED",
+                  "MODEL_ERROR"
+                ]
+              },
+              "message": { "type": "string" },
+              "retryable": { "type": "boolean" }
+            },
+            "required": ["code", "message", "retryable"]
+          }
+        }
+      }
+    }
+  }
+}
